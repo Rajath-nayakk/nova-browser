@@ -45,4 +45,10 @@ describe('TLS Security Inspector', () => {
     const fresh = await getTlsSecurityDetails('https://github.com');
     expect(fresh).not.toBeNull();
   });
+
+  it('handles unreachable localhost HTTPS ports cleanly without hanging', async () => {
+    const details = await getTlsSecurityDetails('https://127.0.0.1:1');
+    expect(details).not.toBeNull();
+    expect(details?.subjectName).toBe('127.0.0.1');
+  });
 });
