@@ -50,6 +50,7 @@ import {
   isInternalUrl,
   isSafeNavigationUrl,
   normalizeUserInput,
+  sanitizeDownloadFilename,
   stripTrackingParameters,
 } from '../shared/validation';
 import {
@@ -370,8 +371,8 @@ function setupSessionShield(targetSession: Electron.Session, isPrivate = false):
   // Safe Downloads Handling with Path Traversal Defense
   targetSession.on('will-download', (event, item, webContents) => {
     const rawFilename = item.getFilename();
-    // Sanitize filename to prevent path traversal
-    const safeFilename = path.basename(rawFilename).replace(/[<>:"/\\|?*\x00-\x1F]/g, '_');
+    // Sanitize filename to prevent cross-platform path traversal
+    const safeFilename = sanitizeDownloadFilename(rawFilename);
     const totalBytes = item.getTotalBytes();
     const url = item.getURL();
     const downloadId = `dl-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;

@@ -594,3 +594,21 @@ export function formatErrorUrl(targetUrl: string, errorCode: number, errorDesc: 
   return `nova://error?${params.toString()}`;
 }
 
+/**
+ * Cross-platform download filename sanitizer that strips Windows and POSIX directory
+ * components, path traversal sequences, and unsafe filesystem characters.
+ */
+export function sanitizeDownloadFilename(rawFilename: string): string {
+  const normalized = String(rawFilename ?? '').replace(/\\/g, '/');
+  const segments = normalized.split('/').filter((s) => s.length > 0 && s !== '.' && s !== '..');
+  const base = segments.length > 0 ? segments[segments.length - 1] : '';
+  const cleaned = base
+    .replace(/[<>:"/\\|?*\x00-\x1F]/g, '_')
+    .replace(/\.\.+/g, '_')
+    .trim();
+  if (!cleaned || cleaned === '.' || cleaned === '..') {
+    return 'download';
+  }
+  return cleaned;
+}
+
