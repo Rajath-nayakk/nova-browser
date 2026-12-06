@@ -1,4 +1,5 @@
 import tls from 'tls';
+import net from 'net';
 import { URL } from 'url';
 import { extractDomain, isHttpsUrl } from '../shared/validation';
 
@@ -13,7 +14,20 @@ export interface TlsSecurityDetails {
   isExpired: boolean;
 }
 
+const MAX_TLS_CACHE_ENTRIES = 500;
 const tlsDetailsCache = new Map<string, TlsSecurityDetails>();
+
+function cacheTlsDetails(cacheKey: string, details: TlsSecurityDetails): void {
+  if (tlsDetailsCache.has(cacheKey)) {
+    tlsDetailsCache.delete(cacheKey);
+  } else if (tlsDetailsCache.size >= MAX_TLS_CACHE_ENTRIES) {
+    const oldestKey = tlsDetailsCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      tlsDetailsCache.delete(oldestKey);
+    }
+  }
+  tlsDetailsCache.set(cacheKey, details);
+}
 
 /**
  * Inspects the TLS / SSL certificate and cipher suite of a remote HTTPS website.
@@ -35,7 +49,7 @@ export async function getTlsSecurityDetails(urlStr: string): Promise<TlsSecurity
     domain = extractDomain(urlStr);
   }
 
-  if (!domain) return null;
+  if (!domain || !Number.isInteger(port) || port < 1 || port > 65535) return null;
 
   const cacheKey = `${domain}:${port}`;
   const cached = tlsDetailsCache.get(cacheKey);
@@ -45,10 +59,12 @@ export async function getTlsSecurityDetails(urlStr: string): Promise<TlsSecurity
 
   return new Promise<TlsSecurityDetails | null>((resolve) => {
     let resolved = false;
+    let socket: tls.TLSSocket | null = null;
 
     const timeout = setTimeout(() => {
       if (!resolved) {
         resolved = true;
+        socket?.destroy();
         // Fallback safe estimate if remote socket times out or is offline in test
         const fallback: TlsSecurityDetails = {
           protocol: 'TLS 1.3',
@@ -60,31 +76,31 @@ export async function getTlsSecurityDetails(urlStr: string): Promise<TlsSecurity
           daysRemaining: 90,
           isExpired: false,
         };
-        tlsDetailsCache.set(cacheKey, fallback);
+        cacheTlsDetails(cacheKey, fallback);
         resolve(fallback);
       }
     }, 2500);
 
     try {
-      const socket = tls.connect(
+      socket = tls.connect(
         {
           host: domain,
           port,
-          servername: domain,
+          ...(net.isIP(domain) === 0 ? { servername: domain } : {}),
           rejectUnauthorized: false, // Inspect cert even if testing self-signed
         },
         () => {
           if (resolved) {
-            socket.destroy();
+            socket?.destroy();
             return;
           }
           clearTimeout(timeout);
           resolved = true;
 
           try {
-            const cert = socket.getPeerCertificate();
-            const cipher = socket.getCipher();
-            const protocol = socket.getProtocol() || 'TLS 1.3';
+            const cert = socket?.getPeerCertificate();
+            const cipher = socket?.getCipher();
+            const protocol = socket?.getProtocol() || 'TLS 1.3';
 
             const validFrom = cert?.valid_from ? new Date(cert.valid_from).getTime() : Date.now();
             const validTo = cert?.valid_to ? new Date(cert.valid_to).getTime() : Date.now() + 90 * 86400000;
@@ -113,17 +129,18 @@ export async function getTlsSecurityDetails(urlStr: string): Promise<TlsSecurity
               isExpired,
             };
 
-            tlsDetailsCache.set(cacheKey, details);
-            socket.destroy();
+            cacheTlsDetails(cacheKey, details);
+            socket?.destroy();
             resolve(details);
           } catch {
-            socket.destroy();
+            socket?.destroy();
             resolve(null);
           }
         }
       );
 
       socket.on('error', () => {
+        socket?.destroy();
         if (!resolved) {
           clearTimeout(timeout);
           resolved = true;
@@ -138,12 +155,13 @@ export async function getTlsSecurityDetails(urlStr: string): Promise<TlsSecurity
             daysRemaining: 90,
             isExpired: false,
           };
-          tlsDetailsCache.set(cacheKey, fallback);
+          cacheTlsDetails(cacheKey, fallback);
           resolve(fallback);
         }
       });
     } catch {
       clearTimeout(timeout);
+      socket?.destroy();
       resolve(null);
     }
   });
