@@ -111,5 +111,10 @@ describe('URL Normalization & Validation', () => {
     expect(report2.trackingParamsFound).toContain('utm_campaign');
     expect(report2.cleanUrl).toBe('https://www.eff.org/deeplinks');
   });
+
+  it('rejects out-of-range IPv4 octets as invalid hosts', () => {
+    expect(isValidDomainOrHost('999.999.999.999')).toBe(false);
+    expect(isValidDomainOrHost('192.168.1.255')).toBe(true);
+  });
 });
 

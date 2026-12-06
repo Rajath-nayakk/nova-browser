@@ -60,9 +60,11 @@ export function isValidDomainOrHost(input: string): boolean {
     return true;
   }
 
-  // Matches IPv4 addresses like 127.0.0.1:8080 or 192.168.1.1
-  if (/^(\d{1,3}\.){3}\d{1,3}(:\d+)?(\/.*)?$/.test(trimmed)) {
-    return true;
+  // Matches IPv4 addresses (valid octets 0..255) like 127.0.0.1:8080 or 192.168.1.1
+  const ipv4Match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(:\d+)?(\/.*)?$/.exec(trimmed);
+  if (ipv4Match) {
+    const octets = [ipv4Match[1], ipv4Match[2], ipv4Match[3], ipv4Match[4]].map(Number);
+    return octets.every((o) => o >= 0 && o <= 255);
   }
 
   // Matches domains with valid TLD e.g. example.com, sub.domain.org, google.co.uk

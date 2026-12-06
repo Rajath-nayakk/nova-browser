@@ -111,4 +111,20 @@ describe('LocalStorageManager', () => {
     const files = fs.readdirSync(tempDir);
     expect(files.some((f) => f.includes('corrupt'))).toBe(true);
   });
+
+  it('handles partial settings with null nested objects and rejects prototype keys', () => {
+    const settingsPath = path.join(tempDir, 'settings.json');
+    fs.writeFileSync(
+      settingsPath,
+      JSON.stringify({ sitePermissions: null, siteShieldExceptions: null }),
+      'utf-8'
+    );
+
+    const mgr = new LocalStorageManager(tempDir);
+    mgr.setSitePermission('https://example.com', 'notifications', 'deny');
+    expect(mgr.getSitePermission('https://example.com', 'notifications')).toBe('deny');
+
+    mgr.setSitePermission('__proto__', 'camera', 'allow');
+    expect(mgr.getSitePermission('__proto__', 'camera')).toBeUndefined();
+  });
 });
