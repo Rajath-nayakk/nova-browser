@@ -6,6 +6,7 @@ import {
   isExecutableFile,
   stripTrackingParameters,
   normalizeUserInput,
+  sanitizeDownloadFilename,
 } from '../../src/shared/validation';
 import { checkUrlAgainstBlocklist } from '../../src/main/blocklist';
 
@@ -64,12 +65,14 @@ describe('Security Audit Automated Checks', () => {
       ];
 
       for (const raw of maliciousFilenames) {
-        const safe = path.basename(raw).replace(/[<>:"/\\|?*\x00-\x1F]/g, '_');
+        const safe = sanitizeDownloadFilename(raw);
         expect(safe).not.toContain('..');
         expect(safe).not.toContain('/');
         expect(safe).not.toContain('\\');
         expect(safe).not.toContain('\x00');
       }
+      expect(sanitizeDownloadFilename('..')).toBe('download');
+      expect(sanitizeDownloadFilename('foo..bar.exe')).toBe('foo_bar.exe');
     });
 
     it('identifies dangerous executable extensions', () => {

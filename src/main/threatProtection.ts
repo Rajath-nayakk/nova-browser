@@ -67,12 +67,21 @@ export class ThreatProtectionManager {
       try {
         const raw = fs.readFileSync(this.threatFile, 'utf-8');
         const parsed = JSON.parse(raw);
-        if (parsed.threats && typeof parsed.threats === 'object') {
-          for (const [d, info] of Object.entries(parsed.threats as Record<string, any>)) {
-            this.threatMap.set(d.toLowerCase(), info);
+        if (parsed && typeof parsed === 'object' && parsed.threats && typeof parsed.threats === 'object' && !Array.isArray(parsed.threats)) {
+          for (const [d, info] of Object.entries(parsed.threats as Record<string, unknown>)) {
+            if (
+              info &&
+              typeof info === 'object' &&
+              'category' in info &&
+              'reason' in info &&
+              (info.category === 'phishing' || info.category === 'malware' || info.category === 'scam') &&
+              typeof info.reason === 'string'
+            ) {
+              this.threatMap.set(d.toLowerCase(), { category: info.category, reason: info.reason });
+            }
           }
         }
-        if (parsed.lastUpdated) {
+        if (typeof parsed?.lastUpdated === 'number' && Number.isFinite(parsed.lastUpdated)) {
           this.lastUpdated = parsed.lastUpdated;
         }
       } catch (err) {
@@ -118,9 +127,12 @@ export class ThreatProtectionManager {
       };
     }
 
-    // 2. Subdomain check (e.g. evil.paypal-security-update.com)
-    for (const [threatDomain, info] of this.threatMap.entries()) {
-      if (domain.endsWith(`.${threatDomain}`)) {
+    // 2. Subdomain check via O(labels) parent suffix lookup (e.g. evil.paypal-security-update.com)
+    let dotIdx = domain.indexOf('.');
+    while (dotIdx !== -1) {
+      const parentDomain = domain.slice(dotIdx + 1);
+      const info = this.threatMap.get(parentDomain);
+      if (info) {
         return {
           isThreat: true,
           category: info.category,
@@ -128,6 +140,7 @@ export class ThreatProtectionManager {
           reason: info.reason,
         };
       }
+      dotIdx = domain.indexOf('.', dotIdx + 1);
     }
 
     // 3. Lookalike / Homograph IDN inspection

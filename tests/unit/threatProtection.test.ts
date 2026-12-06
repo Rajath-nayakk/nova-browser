@@ -71,4 +71,26 @@ describe('ThreatProtectionManager (NOVA Sentinel)', () => {
     const freshManager = new ThreatProtectionManager(tempDir);
     expect(freshManager.checkUrl(url).isThreat).toBe(true);
   });
+
+  it('ignores malformed entries in cached threats.json without crashing', () => {
+    fs.writeFileSync(
+      path.join(tempDir, 'threats.json'),
+      JSON.stringify({
+        threats: {
+          'bad-entry.example': null,
+          'invalid-cat.example': { category: 'unknown', reason: 123 },
+          'custom-malware.example': { category: 'malware', reason: 'Cached custom threat' },
+        },
+        lastUpdated: 'invalid-ts',
+      }),
+      'utf-8'
+    );
+
+    const mgr = new ThreatProtectionManager(tempDir);
+    expect(mgr.checkUrl('https://bad-entry.example').isThreat).toBe(false);
+    expect(mgr.checkUrl('https://invalid-cat.example').isThreat).toBe(false);
+    const hit = mgr.checkUrl('https://sub.custom-malware.example/path');
+    expect(hit.isThreat).toBe(true);
+    expect(hit.category).toBe('malware');
+  });
 });

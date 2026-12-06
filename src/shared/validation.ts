@@ -60,9 +60,11 @@ export function isValidDomainOrHost(input: string): boolean {
     return true;
   }
 
-  // Matches IPv4 addresses like 127.0.0.1:8080 or 192.168.1.1
-  if (/^(\d{1,3}\.){3}\d{1,3}(:\d+)?(\/.*)?$/.test(trimmed)) {
-    return true;
+  // Matches IPv4 addresses (valid octets 0..255) like 127.0.0.1:8080 or 192.168.1.1
+  const ipv4Match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(:\d+)?(\/.*)?$/.exec(trimmed);
+  if (ipv4Match) {
+    const octets = [ipv4Match[1], ipv4Match[2], ipv4Match[3], ipv4Match[4]].map(Number);
+    return octets.every((o) => o >= 0 && o <= 255);
   }
 
   // Matches domains with valid TLD e.g. example.com, sub.domain.org, google.co.uk
@@ -590,5 +592,23 @@ export function formatErrorUrl(targetUrl: string, errorCode: number, errorDesc: 
     desc: errorDesc || '',
   });
   return `nova://error?${params.toString()}`;
+}
+
+/**
+ * Cross-platform download filename sanitizer that strips Windows and POSIX directory
+ * components, path traversal sequences, and unsafe filesystem characters.
+ */
+export function sanitizeDownloadFilename(rawFilename: string): string {
+  const normalized = String(rawFilename ?? '').replace(/\\/g, '/');
+  const segments = normalized.split('/').filter((s) => s.length > 0 && s !== '.' && s !== '..');
+  const base = segments.length > 0 ? segments[segments.length - 1] : '';
+  const cleaned = base
+    .replace(/[<>:"/\\|?*\x00-\x1F]/g, '_')
+    .replace(/\.\.+/g, '_')
+    .trim();
+  if (!cleaned || cleaned === '.' || cleaned === '..') {
+    return 'download';
+  }
+  return cleaned;
 }
 

@@ -77,8 +77,27 @@ export class LocalStorageManager {
   }
 
   private loadAll(): void {
-    const loadedSettings = this.safeReadJson<Partial<BrowserSettings>>(this.settingsFile, {});
-    this.settingsCache = { ...DEFAULT_SETTINGS, ...loadedSettings };
+    const rawSettings = this.safeReadJson<unknown>(this.settingsFile, {});
+    const loadedSettings =
+      rawSettings && typeof rawSettings === 'object' && !Array.isArray(rawSettings)
+        ? (rawSettings as Partial<BrowserSettings>)
+        : {};
+    this.settingsCache = {
+      ...DEFAULT_SETTINGS,
+      ...loadedSettings,
+      sitePermissions:
+        loadedSettings.sitePermissions &&
+        typeof loadedSettings.sitePermissions === 'object' &&
+        !Array.isArray(loadedSettings.sitePermissions)
+          ? loadedSettings.sitePermissions
+          : { ...DEFAULT_SETTINGS.sitePermissions },
+      siteShieldExceptions:
+        loadedSettings.siteShieldExceptions &&
+        typeof loadedSettings.siteShieldExceptions === 'object' &&
+        !Array.isArray(loadedSettings.siteShieldExceptions)
+          ? loadedSettings.siteShieldExceptions
+          : { ...DEFAULT_SETTINGS.siteShieldExceptions },
+    };
 
     this.bookmarksCache = this.safeReadJson<Bookmark[]>(this.bookmarksFile, [
       {
@@ -237,25 +256,32 @@ export class LocalStorageManager {
   }
 
   // Permissions
+  private isSafeRecordKey(key: string): boolean {
+    return Boolean(key) && key !== '__proto__' && key !== 'constructor' && key !== 'prototype';
+  }
+
   public getSitePermission(origin: string, permission: string): 'allow' | 'deny' | undefined {
+    if (!this.isSafeRecordKey(origin) || !this.isSafeRecordKey(permission)) return undefined;
     return this.settingsCache.sitePermissions[origin]?.[permission];
   }
 
   public setSitePermission(origin: string, permission: string, decision: 'allow' | 'deny'): void {
+    if (!this.isSafeRecordKey(origin) || !this.isSafeRecordKey(permission)) return;
     const current = { ...this.settingsCache.sitePermissions };
-    if (!current[origin]) {
-      current[origin] = {};
-    }
-    current[origin][permission] = decision;
+    current[origin] = { ...(current[origin] ?? {}), [permission]: decision };
     this.updateSettings({ sitePermissions: current });
   }
 
   public revokeSitePermission(origin: string, permission?: string): void {
+    if (!this.isSafeRecordKey(origin)) return;
     const current = { ...this.settingsCache.sitePermissions };
-    if (permission && current[origin]) {
-      delete current[origin][permission];
-      if (Object.keys(current[origin]).length === 0) {
+    if (permission && this.isSafeRecordKey(permission) && current[origin]) {
+      const updatedOrigin = { ...current[origin] };
+      delete updatedOrigin[permission];
+      if (Object.keys(updatedOrigin).length === 0) {
         delete current[origin];
+      } else {
+        current[origin] = updatedOrigin;
       }
     } else if (origin) {
       delete current[origin];
@@ -265,10 +291,12 @@ export class LocalStorageManager {
 
   // Shield Per-Site Exceptions
   public isSiteShieldDisabled(originOrDomain: string): boolean {
+    if (!this.isSafeRecordKey(originOrDomain)) return false;
     return !!this.settingsCache.siteShieldExceptions[originOrDomain];
   }
 
   public setSiteShieldDisabled(originOrDomain: string, disabled: boolean): void {
+    if (!this.isSafeRecordKey(originOrDomain)) return;
     const exceptions = { ...this.settingsCache.siteShieldExceptions };
     if (disabled) {
       exceptions[originOrDomain] = true;
